@@ -9,7 +9,7 @@ Browser UI for the **VelvetVoice REST API** running on the Windows host.
 - Solution: the Vite dev server proxies `/api/*` → the API (configured in `vite.config.js`,
   target overridable via `VELVET_API` env var). The browser only ever talks to the Vite origin.
 - Dev server listens on `0.0.0.0` so a Windows-host browser can use it too, given a
-  VirtualBox port-forward: `VBoxManage modifyvm "VM" --natpf1 "tts,tcp,127.0.0.1,8080,,8080"`.
+  VirtualBox port-forward: `VBoxManage modifyvm "VM" --natpf1 "tts,tcp,127.0.0.1,5173,,5173"`.
 
 ## API contract used (verified 2026-12-11, server v1.6)
 

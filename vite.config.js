@@ -14,7 +14,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: true, // listen on 0.0.0.0 so a Windows-host browser can reach it via port-forward
-    port: 8080,
+    port: 5173, // 8080 is taken by Basalt on the host
     strictPort: true,
     proxy: {
       '/api': { target: VELVET_API, changeOrigin: true, rewrite: strip('/api') },

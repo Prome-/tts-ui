@@ -29,7 +29,7 @@ npm run dev          # services expected on 10.0.2.2 (inside a VirtualBox guest)
 npm run dev:host     # services expected on 127.0.0.1 (on the host itself)
 ```
 
-Open <http://127.0.0.1:8080>.
+Open <http://127.0.0.1:5173>.
 
 Service locations can be overridden individually:
 
@@ -49,11 +49,11 @@ work too. Audio is recorded as 16 kHz mono WAV in the browser — no ffmpeg need
 
 ### Microphone
 
-`getUserMedia` requires a secure context: use `http://127.0.0.1:8080`, not the machine's
+`getUserMedia` requires a secure context: use `http://127.0.0.1:5173`, not the machine's
 LAN IP. From a guest VM, reach the host's server with a port-forward:
 
 ```
-VBoxManage modifyvm "<VM name>" --natpf1 "tts-ui,tcp,127.0.0.1,8080,,8080"
+VBoxManage modifyvm "<VM name>" --natpf1 "tts-ui,tcp,127.0.0.1,5173,,5173"
 ```
 
 ## Audio diagnostics

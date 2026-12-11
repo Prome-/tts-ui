@@ -92,7 +92,7 @@ Whisper servers work too — point `WHISPER_API` at them.
 
 ```bash
 npm install
-npm run dev          # http://localhost:8080, proxies /api /llm /stt
+npm run dev          # http://localhost:5173, proxies /api /llm /stt
 ```
 
 Overrides: `VELVET_API`, `BASALT_API`, `WHISPER_API` (base URLs, default
@@ -102,10 +102,10 @@ Overrides: `VELVET_API`, `BASALT_API`, `WHISPER_API` (base URLs, default
 **From the Windows browser:** expose the dev server once with
 
 ```
-VBoxManage modifyvm "<VM name>" --natpf1 "tts-ui,tcp,127.0.0.1,8080,,8080"
+VBoxManage modifyvm "<VM name>" --natpf1 "tts-ui,tcp,127.0.0.1,5173,,5173"
 ```
 
-then open `http://127.0.0.1:8080`. Use `127.0.0.1`, not the VM's LAN IP — **the
+then open `http://127.0.0.1:5173`. Use `127.0.0.1`, not the VM's LAN IP — **the
 microphone requires a secure context**, and only `localhost`/`127.0.0.1` qualify over
 plain HTTP. Opening the VM IP directly would disable recording.
 
