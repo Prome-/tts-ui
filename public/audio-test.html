@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Audio playback self-test</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 24px auto;
+        max-width: 820px;
+        padding: 0 16px;
+        line-height: 1.5;
+      }
+      h1 { font-size: 1.2rem; }
+      button {
+        font: inherit;
+        padding: 8px 14px;
+        margin-right: 8px;
+        border-radius: 8px;
+        border: 1px solid #bbb;
+        background: #fff;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.5; cursor: default; }
+      pre {
+        background: #0f172a;
+        color: #e2e8f0;
+        padding: 14px;
+        border-radius: 8px;
+        font-size: 0.78rem;
+        white-space: pre-wrap;
+        max-height: 60vh;
+        overflow: auto;
+      }
+      .note { color: #555; font-size: 0.9rem; }
+    </style>
+  </head>
+  <body>
+    <h1>Audio playback self-test</h1>
+    <p class="note">
+      Measures whether the browser can advance audio playback smoothly — for a
+      locally generated tone (no network, no server, no base64) and for the TTS audio
+      from the API. If the tone is choppy too, the problem is the browser/audio device,
+      not the app.
+    </p>
+    <p>
+      <button id="tone">Test 1 — generated tone (control, no network)</button>
+      <button id="tts">Test 2 — TTS audio from /api/synthesize</button>
+    </p>
+    <pre id="out">ready — press a button.</pre>
+    <script>
+      const out = document.getElementById('out')
+      const lines = []
+      const log = (s) => {
+        lines.push(s)
+        out.textContent = lines.join('\n')
+      }
+
+      log('user agent : ' + navigator.userAgent)
+      log('hardware   : ' + (navigator.hardwareConcurrency || '?') + ' cores')
+      try {
+        log('AudioContext.sampleRate : ' + new (window.AudioContext || window.webkitAudioContext)().sampleRate)
+      } catch (e) {
+        log('AudioContext unavailable: ' + e.message)
+      }
+      log('')
+
+      // ---- build a mono 16-bit WAV in-page (no network, no base64)
+      function makeTone(seconds = 6, rate = 48000, freq = 220) {
+        const n = Math.floor(rate * seconds)
+        const buf = new ArrayBuffer(44 + n * 2)
+        const dv = new DataView(buf)
+        const str = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)) }
+        str(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); str(8, 'WAVE')
+        str(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true)
+        dv.setUint16(22, 1, true); dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true)
+        dv.setUint16(32, 2, true); dv.setUint16(34, 16, true)
+        str(36, 'data'); dv.setUint32(40, n * 2, true)
+        for (let i = 0; i < n; i++) {
+          // steady tone with a slow amplitude wobble, so any dropout is audible
+          const t = i / rate
+          const v = Math.sin(2 * Math.PI * freq * t) * 0.25 * (0.6 + 0.4 * Math.sin(2 * Math.PI * 0.5 * t))
+          dv.setInt16(44 + i * 2, Math.round(v * 32767), true)
+        }
+        return buf
+      }
+
+      // ---- measure: does currentTime advance at the same rate as the wall clock?
+      function measureElement(url, label) {
+        return new Promise((resolve) => {
+          const el = new Audio()
+          el.preload = 'auto'
+          let prevT = 0
+          let prevAt = performance.now()
+          let deficit = 0
+          let maxStall = 0
+          const stalls = []
+          let settled = false
+
+          const finish = (why) => {
+            if (settled) return
+            settled = true
+            clearInterval(timer)
+            el.pause()
+            log(
+              `  ${label}: ${why} | audio ${el.currentTime.toFixed(2)}s | ` +
+                `lost ${deficit.toFixed(0)}ms total, worst stall ${maxStall.toFixed(0)}ms, ` +
+                `stalls>200ms: ${stalls.length}`,
+            )
+            if (stalls.length) log(`     stall lengths: ${stalls.slice(0, 12).join(', ')} ms`)
+            resolve()
+          }
+
+          const timer = setInterval(() => {
+            const now = performance.now()
+            const wall = now - prevAt
+            const adv = (el.currentTime - prevT) * 1000
+            const lost = wall - adv
+            if (lost > 0) deficit += lost
+            if (lost > 200) {
+              maxStall = Math.max(maxStall, lost)
+              stalls.push(Math.round(lost))
+            }
+            prevT = el.currentTime
+            prevAt = now
+          }, 50)
+
+          el.onended = () => finish('played to the end')
+          el.onerror = () => finish('ERROR ' + (el.error && el.error.code))
+          el.src = url
+          el.play().catch((e) => finish('play() rejected: ' + e.name))
+          setTimeout(() => finish('timeout (media element stopped advancing)'), 60000)
+        })
+      }
+
+      // ---- Web Audio path, for comparison
+      async function measureWebAudio(arrayBuffer, label) {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)()
+        await ctx.resume().catch(() => {})
+        const buf = await ctx.decodeAudioData(arrayBuffer.slice(0))
+        const src = ctx.createBufferSource()
+        src.buffer = buf
+        src.connect(ctx.destination)
+        const t0 = ctx.currentTime
+        const w0 = performance.now()
+        let worst = 0
+        let deficit = 0
+        const timer = setInterval(() => {
+          const ctxElapsed = (ctx.currentTime - t0) * 1000
+          const wallElapsed = performance.now() - w0
+          const lost = wallElapsed - ctxElapsed
+          deficit = Math.max(deficit, lost)
+          worst = Math.max(worst, lost)
+        }, 50)
+        src.start()
+        await new Promise((r) => {
+          src.onended = r
+          setTimeout(r, buf.duration * 1000 + 30000)
+        })
+        clearInterval(timer)
+        log(`  webaudio buffer: max clock deficit ${deficit.toFixed(0)}ms (state ${ctx.state}, ${buf.duration.toFixed(2)}s)`)
+        ctx.close().catch(() => {})
+      }
+
+      document.getElementById('tone').onclick = async () => {
+        log('--- control: generated tone, no network ---')
+        const ab = makeTone(6)
+        const blobUrl = URL.createObjectURL(new Blob([ab], { type: 'audio/wav' }))
+        await measureElement(blobUrl, 'tone via <audio> blob:')
+        URL.revokeObjectURL(blobUrl)
+        log('')
+      }
+
+      document.getElementById('tts').onclick = async () => {
+        log('--- TTS audio from the API ---')
+        const res = await fetch('/api/synthesize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: 'This is a test of chat audio playback. It has several sentences. Each one should be clearly audible. Nothing should be missing or garbled.',
+          }),
+        })
+        if (!res.ok) {
+          log('  synthesize failed: HTTP ' + res.status)
+          return
+        }
+        const data = await res.json()
+        const bin = atob(data.audio_base64)
+        const bytes = new Uint8Array(bin.length)
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+        log(`  clip: ${(bytes.length / 1024).toFixed(0)} KB, ${data.sample_rate} Hz, gen ${data.time_used.toFixed(2)}s`)
+
+        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }))
+        await measureElement(blobUrl, 'TTS via <audio> blob:')
+        URL.revokeObjectURL(blobUrl)
+
+        const dataUrl = 'data:audio/wav;base64,' + data.audio_base64
+        await measureElement(dataUrl, 'TTS via <audio> data:')
+
+        await measureWebAudio(bytes.buffer, 'TTS via Web Audio')
+        log('')
+      }
+    </script>
+  </body>
+</html>
