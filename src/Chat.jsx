@@ -4,6 +4,22 @@ import { Speaker, takeSentences, toSpeakable } from './lib/speech.js'
 import { streamChat, transcribe, SYSTEM_PROMPT } from './lib/chat-api.js'
 import { loadMessages, saveMessages, clearMessages, newId } from './lib/storage.js'
 
+// Whisper's window is 30 s; past this, latency grows for no gain.
+const MAX_RECORD_SECONDS = 60
+const LANGUAGE_KEY = 'velvetvoice.sttLanguage'
+const LANGUAGES = [
+  ['en', 'English'],
+  ['fi', 'Finnish'],
+  ['sv', 'Swedish'],
+  ['de', 'German'],
+  ['fr', 'French'],
+  ['es', 'Spanish'],
+  ['it', 'Italian'],
+  ['pt', 'Portuguese'],
+  ['ru', 'Russian'],
+  ['', 'Auto-detect'],
+]
+
 export default function Chat({ sttOnline }) {
   const [messages, setMessages] = useState(loadMessages)
   const [input, setInput] = useState('')
@@ -17,8 +33,12 @@ export default function Chat({ sttOnline }) {
   const [recording, setRecording] = useState(false)
   const [recSeconds, setRecSeconds] = useState(0)
   const [transcribing, setTranscribing] = useState(false)
+  const [sttLanguage, setSttLanguage] = useState(
+    () => localStorage.getItem(LANGUAGE_KEY) ?? 'en',
+  )
 
   const speakerRef = useRef(null)
+  const autoStopRef = useRef(null)
   const recorderRef = useRef(null)
   const abortRef = useRef(null)
   const threadRef = useRef(null)
@@ -52,9 +72,15 @@ export default function Chat({ sttOnline }) {
   }, [speakState])
 
   useEffect(() => {
+    localStorage.setItem(LANGUAGE_KEY, sttLanguage)
+  }, [sttLanguage])
+
+  useEffect(() => {
     return () => {
       speakerRef.current?.stop()
       abortRef.current?.abort()
+      if (autoStopRef.current) clearTimeout(autoStopRef.current)
+      recorderRef.current?.cancel()
     }
   }, [])
 
@@ -179,42 +205,61 @@ export default function Chat({ sttOnline }) {
     speakerRef.current.finish()
   }
 
-  async function toggleRecording() {
-    if (recording) {
-      const rec = recorderRef.current
-      recorderRef.current = null
-      setRecording(false)
-      setRecSeconds(0)
-      if (!rec) return
-      const { blob, seconds } = await rec.stop()
-      if (seconds < 0.4) return
-      setTranscribing(true)
-      try {
-        const text = await transcribe(blob)
-        if (text) {
-          setInput((prev) => (prev ? `${prev} ${text}` : text))
-          inputRef.current?.focus()
-        } else {
-          setError('Nothing was transcribed — try again, a little closer to the mic.')
-        }
-      } catch (err) {
-        setError(
-          `Transcription failed (${err.message}). Is whisper-server running on the host at :8081?`,
-        )
-      } finally {
-        setTranscribing(false)
-      }
+  async function finishRecording() {
+    const rec = recorderRef.current
+    if (!rec) return
+    recorderRef.current = null
+    if (autoStopRef.current) {
+      clearTimeout(autoStopRef.current)
+      autoStopRef.current = null
+    }
+    setRecording(false)
+    setRecSeconds(0)
+
+    const { blob, seconds, peak } = await rec.stop()
+
+    // Whisper invents words on silence, so reject empty takes locally.
+    if (seconds < 0.35) {
+      setError('That was too short to transcribe — hold the button while you speak.')
+      return
+    }
+    if (peak < 0.02) {
+      setError('I could not hear anything — check the microphone level and try again.')
       return
     }
 
+    setTranscribing(true)
+    try {
+      const text = await transcribe(blob, { language: sttLanguage || undefined })
+      if (text) {
+        setInput((prev) => (prev ? `${prev} ${text}` : text))
+        inputRef.current?.focus()
+      } else {
+        setError('Nothing was transcribed — try again, a little closer to the mic.')
+      }
+    } catch (err) {
+      setError(`Transcription failed (${err.message}). Is whisper-server reachable?`)
+    } finally {
+      setTranscribing(false)
+    }
+  }
+
+  async function startRec() {
     speakerRef.current.stop()
     setError(null)
     try {
       recorderRef.current = await startRecording({ onTick: setRecSeconds })
       setRecording(true)
+      // Whisper's window is 30 s; past that latency grows for no gain.
+      autoStopRef.current = setTimeout(() => finishRecording(), MAX_RECORD_SECONDS * 1000)
     } catch (err) {
       setError(`Microphone unavailable: ${err.message}`)
     }
+  }
+
+  function toggleRecording() {
+    if (recording) finishRecording()
+    else startRec()
   }
 
   function onKeyDown(e) {
@@ -243,6 +288,16 @@ export default function Chat({ sttOnline }) {
         <label className="toggle">
           <input type="checkbox" checked={thinking} onChange={(e) => setThinking(e.target.checked)} />
           <span>Think first (slower)</span>
+        </label>
+        <label className="select">
+          <span>Voice input</span>
+          <select value={sttLanguage} onChange={(e) => setSttLanguage(e.target.value)}>
+            {LANGUAGES.map(([value, label]) => (
+              <option key={value || 'auto'} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
         </label>
         <span className="grow" />
         {speakState !== 'idle' && (

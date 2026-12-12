@@ -137,6 +137,22 @@ h1 {
   user-select: none;
 }
 
+.select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.select select {
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+}
+
 .linkish {
   font: inherit;
   font-size: 0.78rem;

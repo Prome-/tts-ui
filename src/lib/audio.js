@@ -52,13 +52,32 @@ export async function startRecording({ onTick } = {}) {
     async stop() {
       const seconds = (performance.now() - startedAt) / 1000
       await teardown()
+      const { peak, rms } = analyze(chunks)
       const wav = encodeWav(chunks, TARGET_RATE)
-      return { blob: wav, seconds }
+      return { blob: wav, seconds, peak, rms }
     },
     async cancel() {
       await teardown()
     },
   }
+}
+
+// Peak and RMS of everything captured, so callers can reject near-silence
+// before spending a transcription on it (Whisper invents words on silence).
+function analyze(chunks) {
+  let peak = 0
+  let sum = 0
+  let count = 0
+  for (const chunk of chunks) {
+    for (let i = 0; i < chunk.length; i++) {
+      const v = chunk[i]
+      const abs = v < 0 ? -v : v
+      if (abs > peak) peak = abs
+      sum += v * v
+      count++
+    }
+  }
+  return { peak, rms: count ? Math.sqrt(sum / count) : 0 }
 }
 
 function floatTo16BitPCM(view, offset, samples) {
