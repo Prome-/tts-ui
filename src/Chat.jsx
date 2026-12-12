@@ -7,6 +7,7 @@ import { loadMessages, saveMessages, clearMessages, newId } from './lib/storage.
 // Whisper's window is 30 s; past this, latency grows for no gain.
 const MAX_RECORD_SECONDS = 60
 const LANGUAGE_KEY = 'velvetvoice.sttLanguage'
+const AUTO_SEND_KEY = 'velvetvoice.autoSend'
 const LANGUAGES = [
   ['en', 'English'],
   ['fi', 'Finnish'],
@@ -35,6 +36,9 @@ export default function Chat({ sttOnline }) {
   const [transcribing, setTranscribing] = useState(false)
   const [sttLanguage, setSttLanguage] = useState(
     () => localStorage.getItem(LANGUAGE_KEY) ?? 'en',
+  )
+  const [autoSend, setAutoSend] = useState(
+    () => localStorage.getItem(AUTO_SEND_KEY) === 'true',
   )
 
   const speakerRef = useRef(null)
@@ -74,6 +78,10 @@ export default function Chat({ sttOnline }) {
   useEffect(() => {
     localStorage.setItem(LANGUAGE_KEY, sttLanguage)
   }, [sttLanguage])
+
+  useEffect(() => {
+    localStorage.setItem(AUTO_SEND_KEY, String(autoSend))
+  }, [autoSend])
 
   useEffect(() => {
     return () => {
@@ -232,8 +240,15 @@ export default function Chat({ sttOnline }) {
     try {
       const text = await transcribe(blob, { language: sttLanguage || undefined })
       if (text) {
-        setInput((prev) => (prev ? `${prev} ${text}` : text))
-        inputRef.current?.focus()
+        if (autoSend) {
+          // Anything already typed goes with it, so a half-written message is
+          // not silently discarded.
+          const queued = input.trim()
+          send(queued ? `${queued} ${text}` : text)
+        } else {
+          setInput((prev) => (prev ? `${prev} ${text}` : text))
+          inputRef.current?.focus()
+        }
       } else {
         setError('Nothing was transcribed — try again, a little closer to the mic.')
       }
@@ -298,6 +313,10 @@ export default function Chat({ sttOnline }) {
               </option>
             ))}
           </select>
+        </label>
+        <label className="toggle">
+          <input type="checkbox" checked={autoSend} onChange={(e) => setAutoSend(e.target.checked)} />
+          <span>Send after transcribing</span>
         </label>
         <span className="grow" />
         {speakState !== 'idle' && (

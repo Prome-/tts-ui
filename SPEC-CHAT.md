@@ -56,8 +56,11 @@ Mic is captured by the browser, so it must be a secure context (`127.0.0.1`/`loc
 - **Continuous single-stream playback.** Each sentence is synthesised as soon as it
   completes (prefetch keeps 1-3 sentences ready), then the clips are decoded client-side,
   their edge silence trimmed (40 ms kept at the head, 120 ms at the tail), and up to
-  3 sentences / 7 s concatenated into ONE WAV per batch. Each batch plays through a
-  single `<audio>` element with a blob URL.
+  3 sentences / 7 s concatenated into ONE WAV per batch. All batches play through the
+  **same** `<audio>` element, with only its `src` swapped: creating a new element per
+  batch opens a new device stream each time, and some output paths (device
+  pop-suppression, Bluetooth, sound servers) ramp the gain in on every new stream.
+  `volume` is set explicitly to 1 so a ramp is never inherited.
 - Why not Web Audio: an earlier version scheduled `AudioBufferSourceNode`s on the
   AudioContext clock and produced overlapping/garbled speech (a suspended context makes
   `currentTime` stall, so clips start together). The `<audio>`+blob path was verified
@@ -77,6 +80,10 @@ textarea + Send, and a push-to-talk mic button showing recording state, elapsed 
 and "transcribing…". Voice transcripts are inserted as normal text messages (persisted
 as text, plus the audio kept in memory for replay), so they are editable/retryable like
 any other message.
+
+Composer options: input language, and **Send after transcribing** — when on, a finished
+transcript is sent immediately (any text already in the composer is prepended rather than
+discarded); when off it lands in the composer for editing. Both settings persist.
 
 Message rows: user right-aligned, assistant left-aligned. Assistant row shows streaming
 text, a "speaking" indicator while audio plays, and per-message actions

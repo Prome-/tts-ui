@@ -286,9 +286,14 @@ export class Speaker {
   #play(blob) {
     return new Promise((resolve) => {
       if (this.cancelled) return resolve()
+
+      // One element for the lifetime of the speaker: creating a fresh <audio>
+      // per batch opens a new device stream each time, and some output paths
+      // (device pop-suppression, Bluetooth, sound servers) ramp the gain in on
+      // every new stream. Reusing it keeps the playback path warm.
+      const el = this.#element()
       const url = URL.createObjectURL(blob)
-      const el = new Audio(url)
-      this.el = el
+      this.url = url
       let settled = false
       const done = () => {
         if (settled) return
@@ -297,25 +302,40 @@ export class Speaker {
         el.onerror = null
         el.pause()
         URL.revokeObjectURL(url)
-        if (this.el === el) this.el = null
+        if (this.url === url) this.url = null
+        this.finishPlay = null
         resolve()
       }
       this.finishPlay = done
       el.onended = done
       el.onerror = done
+      el.volume = 1 // explicit: never inherit a volume ramp from the element
+      el.src = url
       el.play().catch(done) // autoplay blocked: don't wedge the queue
     })
+  }
+
+  #element() {
+    if (!this.el) {
+      this.el = new Audio()
+      this.el.preload = 'auto'
+      this.el.volume = 1
+    }
+    return this.el
   }
 
   #teardownAudio() {
     if (this.el) {
       try {
         this.el.pause()
-        this.el.src = ''
+        this.el.removeAttribute('src')
       } catch {
         /* ignore */
       }
-      this.el = null
+    }
+    if (this.url) {
+      URL.revokeObjectURL(this.url)
+      this.url = null
     }
     if (this.finishPlay) {
       const done = this.finishPlay

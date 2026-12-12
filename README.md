@@ -116,8 +116,9 @@ SPEC.md, SPEC-CHAT.md   design contracts and measurements
 Notable behaviours, all deliberate:
 
 - Replies are spoken as **one continuous file per batch** (up to 3 sentences / 7 s),
-  concatenated client-side after trimming the engine's silent padding. A single `<audio>`
-  element plays it, so overlapping playback is impossible.
+  concatenated client-side after trimming the engine's silent padding. One reused
+  `<audio>` element plays every batch (only `src` changes), so overlapping playback is
+  impossible and the device stream stays warm between batches.
 - Streaming text updates are coalesced per animation frame, and `localStorage` writes are
   debounced, so nothing competes with audio playback on weak hardware.
 - Requests are serialised: the LLM has one slot and the TTS engine generates one clip at a
