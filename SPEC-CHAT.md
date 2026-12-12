@@ -11,21 +11,34 @@ the primary screen; the MVP "Studio" stays available as a tab.
 | Basalt LLM | 8080 | chat completions | OpenAI-compatible SSE, 1 slot, 262k ctx |
 | Whisper STT | user-chosen (default 8081) | speech → text | **user-provided on host** |
 
-None send CORS headers → everything is proxied by the Vite dev server. Distinct prefixes:
-`/api` → 7500, `/llm` → 8080, `/stt` → Whisper.
-Targets overridable via `VELVET_API`, `BASALT_API`, `WHISPER_API` env vars.
+None send CORS headers → everything is proxied. Distinct prefixes: `/api` → 7500,
+`/llm` → 8080, `/stt` → Whisper.
+
+Two servers provide those proxies: the Vite dev server (`npm run dev`) and a dependency-free
+production server (`npm start`, `server/serve.mjs`) that also serves `dist/`. The browser
+always talks to a single origin, so no CORS and no build-time URLs.
+
+Service locations are runtime configuration (`src/lib/config.js`): same-origin paths by
+default, overridable by a `config.json` next to `index.html` for static hosting without the
+proxy — that case does require CORS on the services.
 
 ## STT contract (client side)
 
-`POST /stt/v1/audio/transcriptions`, multipart: `file` = 16 kHz mono WAV (encoded in
+`POST <stt>/v1/audio/transcriptions`, multipart: `file` = 16 kHz mono WAV (encoded in the
 browser via Web Audio API — avoids MediaRecorder's webm/opus, which needs ffmpeg
-server-side), `model=whisper-1`, `language=en`, `response_format=json`
-→ `{"text": "..."}`.
+server-side), `model=whisper-1`, optional `language`, `response_format=json`
+→ `{"text": "..."}`. If that route 404s, the client retries whisper.cpp's `/inference`
+and remembers whichever answered, so both dialects work without configuration.
 
-Path suffix configurable (`WHISPER_PATH`, default `/v1/audio/transcriptions`;
-whisper.cpp-only builds may need `/inference`).
+Quality guards, client-side:
 
-Mic is captured by the browser on the Windows host, not the VM.
+- takes under 0.35 s, or with a peak below ~0.02 (-34 dBFS), are rejected before upload —
+  Whisper hallucinates words on silence;
+- recording auto-stops at 60 s;
+- input language is a user setting persisted in localStorage, with `Auto-detect` sending
+  no `language` field at all.
+
+Mic is captured by the browser, so it must be a secure context (`127.0.0.1`/`localhost`).
 
 ## LLM requests
 

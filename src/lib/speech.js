@@ -8,6 +8,7 @@
 // so simultaneous/overlapping playback is structurally impossible.
 
 import { base64ToBytes } from './audio.js'
+import { api } from './config.js'
 
 const LOOKAHEAD = 3 // sentences kept synthesised ahead of playback
 const BATCH_SENTENCES = 3 // max sentences merged into one played file
@@ -163,7 +164,7 @@ export function encodeWav(clips, rate) {
 // ------------------------------------------------------------------- network
 
 export async function synthesizeSentence(text, { signal } = {}) {
-  const res = await fetch('/api/synthesize', {
+  const res = await fetch(`${api('tts')}/synthesize`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text }),

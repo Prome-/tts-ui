@@ -1,12 +1,14 @@
 // Basalt (OpenAI-compatible) streaming chat completions.
 
+import { api } from './config.js'
+
 export const SYSTEM_PROMPT =
   'You are a helpful voice assistant. Your replies are read aloud, so keep them ' +
   'concise and conversational: short sentences, no long lists, no code unless asked, ' +
   'and no markdown headings. Say the answer first, then at most a sentence of detail.'
 
 export async function streamChat({ messages, thinking = false, signal, onDelta, onReasoning }) {
-  const res = await fetch('/llm/v1/chat/completions', {
+  const res = await fetch(`${api('llm')}/v1/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal,
@@ -63,17 +65,18 @@ export async function streamChat({ messages, thinking = false, signal, onDelta, 
   return { answer, reasoning }
 }
 
-// whisper.cpp speaks two slightly different dialects; try the configured one,
-// then the other, and remember which worked.
+// STT dialects: the OpenAI-compatible route is the contract we target, with
+// whisper.cpp's own /inference as a fallback. The first that answers is
+// remembered, so the probe costs one extra request only once.
 let sttPath = null
 
-async function tryTranscribe(path, blob) {
+async function tryTranscribe(path, blob, { language, signal } = {}) {
   const form = new FormData()
   form.append('file', blob, 'speech.wav')
   form.append('model', 'whisper-1')
-  form.append('language', 'en')
+  if (language) form.append('language', language)
   form.append('response_format', 'json')
-  const res = await fetch(`/stt${path}`, { method: 'POST', body: form })
+  const res = await fetch(`${api('stt')}${path}`, { method: 'POST', body: form, signal })
   if (!res.ok) {
     const detail = await res.text().catch(() => '')
     const err = new Error(`STT ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`)
@@ -85,17 +88,17 @@ async function tryTranscribe(path, blob) {
   return String(text).trim()
 }
 
-export async function transcribe(blob) {
-  const candidates = sttPath ? [sttPath] : ['/inference', '/v1/audio/transcriptions']
+export async function transcribe(blob, { language = 'en', signal } = {}) {
+  const candidates = sttPath ? [sttPath] : ['/v1/audio/transcriptions', '/inference']
   let lastError
   for (const path of candidates) {
     try {
-      const text = await tryTranscribe(path, blob)
+      const text = await tryTranscribe(path, blob, { language, signal })
       sttPath = path
       return text
     } catch (err) {
       lastError = err
-      if (err.status !== 404) throw err
+      if (err.name === 'AbortError' || err.status !== 404) throw err
     }
   }
   throw lastError
@@ -103,7 +106,7 @@ export async function transcribe(blob) {
 
 export async function probeStt() {
   try {
-    const res = await fetch('/stt/', { method: 'GET' })
+    const res = await fetch(`${api('stt')}/`, { method: 'GET' })
     return res.ok
   } catch {
     return false
@@ -122,8 +125,8 @@ export async function probeServices() {
   }
 
   const [tts, llm] = await Promise.all([
-    check('/api/health', (h) => `${h.serverType} ${h.device}`),
-    check('/llm/props', (p) => p.model_alias || 'llm'),
+    check(`${api('tts')}/health`, (h) => `${h.serverType} ${h.device}`),
+    check(`${api('llm')}/props`, (p) => p.model_alias || 'llm'),
   ])
   const stt = (await probeStt()) ? 'whisper' : null
   return { tts, llm, stt }

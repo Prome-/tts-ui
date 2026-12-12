@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { base64ToWavUrl } from './lib/audio.js'
+import { api } from './lib/config.js'
 
 const KNOWN_VOICES = ['alba', 'anna', 'eve', 'vera']
 
@@ -53,7 +54,7 @@ export default function Studio() {
       if (seedNum !== null) body.seed = seedNum
       if (normalize) body.normalize_text = true
 
-      const r = await fetch('/api/synthesize', {
+      const r = await fetch(`${api('tts')}/synthesize`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
