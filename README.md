@@ -1,3 +1,12 @@
+> **Superseded — archived.** This UI was replaced by
+> [TalkWithMe](https://github.com/scorbo2/TalkWithMe), which covers the same ground with more
+> polish: local LLM chat, local TTS, and browser recording through one proxy. This repo is
+> kept for reference and is no longer developed.
+>
+> The part that still has a job is the STT service in
+> [whisper-service](https://github.com/Prome-/whisper-service): an OpenAI-compatible
+> `/v1/audio/transcriptions` endpoint, which is what TalkWithMe talks to.
+
 # tts-ui
 
 A browser UI for two local services: a **chat** with voice input and spoken replies, and a
@@ -8,7 +17,7 @@ A browser UI for two local services: a **chat** with voice input and spoken repl
 - **Studio** — type text, pick a voice, get one WAV back.
 
 Speech comes from **VelvetVoice** (`/synthesize`), text from **Basalt** (an OpenAI-compatible
-local LLM), and transcription from **whisper.cpp**.
+local LLM), and transcription from **whisper-service** (`/v1/audio/transcriptions`).
 
 ## Services
 
